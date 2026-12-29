@@ -20,18 +20,28 @@ namespace Verdant
             Previous = new byte[Cells.Length];
         }
 
-        public void Seed(Random random)
+        public void Seed(Random random, int columns, int rows)
         {
             // Patches of different densities leave pockets of black between colonies.
             double phase = random.NextDouble() * 2 * Math.PI;
-            for (int y = 0; y < Height; y++)
-            for (int x = 0; x < Width; x++)
+            int cx = Width / 2, cy = Height / 2;
+            int rx = Math.Max(2, (int)(columns * 0.41));
+            int ry = Math.Max(2, (int)(rows * 0.41));
+            for (int y = cy - ry; y < cy + ry; y++)
+            for (int x = cx - rx; x < cx + rx; x++)
             {
                 double density = 0.235 + 0.13 * Math.Sin(phase + x * 0.19 + y * 0.13)
                                        + 0.09 * Math.Cos(y * 0.31 - x * 0.12 - phase);
                 Cells[y * Width + x] = (byte)(random.NextDouble() < density ? 1 : 0);
             }
-            for (int i = 0; i < 6; i++) Step();
+            // Leave a clear margin at startup, including after the first step.
+            if (columns < 12 || rows < 10)
+            {
+                Array.Clear(Cells, 0, Cells.Length);
+                int c = cy * Width + cx;
+                Cells[c - Width] = Cells[c - Width + 1] = Cells[c - 1] = Cells[c] = Cells[c + Width] = 1;
+            }
+            Step();
         }
 
         public int Neighbors(int index)
@@ -53,15 +63,11 @@ namespace Verdant
             return neighbors == 2 || neighbors == 3;
         }
 
-        public Life Expand(int width, int height, Random random)
+        public Life Expand(int width, int height)
         {
             Life next = new Life(width, height);
             int dx = (width - Width) / 2, dy = (height - Height) / 2;
-            // Only the new area gets a seed. Center both generations to
-            // preserve the field and the currently visible fade.
-            random.NextBytes(next.Cells);
-            for (int i = 0; i < next.Cells.Length; i++)
-                next.Cells[i] = next.Previous[i] = (byte)(next.Cells[i] < 38 ? 1 : 0);
+            // New space starts empty. Center both generations to preserve fades.
             for (int y = 0; y < Height; y++)
             {
                 int offset = (dy + y) * width + dx;

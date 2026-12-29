@@ -16,28 +16,39 @@ namespace Verdant
         [STAThread]
         public static void Main()
         {
+            Render(@"artifacts\Verdant.gif", false);
+            Render(@"artifacts\SepiaGuide.gif", true);
+        }
+
+        private static void Render(string path, bool guide)
+        {
             const int width = 864, height = 486, frames = 160;
-            List<Tint> greens = new List<Tint>();
+            Settings settings = new Settings { Palette = guide ? 1 : 0 };
+            Color tint = settings.Tint;
+            List<Tint> colors = new List<Tint>();
             for (int i = 0; i < 256; i++)
-                greens.Add(Tint.FromRgb((byte)(i * 81 / 236), (byte)i, (byte)(i * 142 / 236)));
-            BitmapPalette palette = new BitmapPalette(greens);
+                colors.Add(guide ? Tint.FromRgb((byte)i, (byte)(i * tint.G / tint.R), (byte)(i * tint.B / tint.R))
+                                 : Tint.FromRgb((byte)(i * tint.R / tint.G), (byte)i, (byte)(i * tint.B / tint.G)));
+            BitmapPalette palette = new BitmapPalette(colors);
             GifBitmapEncoder encoder = new GifBitmapEncoder();
             using (Bitmap frame = new Bitmap(width, height, PixelFormat.Format32bppRgb))
             using (Graphics output = Graphics.FromImage(frame))
-            using (Field field = new Field(frame.Size, new Settings(), 42))
+            using (Field field = new Field(frame.Size, settings, 42))
             {
                 int[] rgb = new int[width * height];
                 byte[] indices = new byte[rgb.Length];
                 for (int i = 0; i < frames; i++)
                 {
-                    field.Draw(output, 2.5 + i * 0.05);
+                    double time = (guide ? 18 : 2.5) + i * 0.05;
+                    field.Draw(output, time);
+                    if (guide) Guide.Draw(output, frame.Size, time, tint);
                     BitmapData data = frame.LockBits(new Rectangle(0, 0, width, height),
                         ImageLockMode.ReadOnly, frame.PixelFormat);
                     Marshal.Copy(data.Scan0, rgb, 0, rgb.Length);
                     frame.UnlockBits(data);
                     double fade = Math.Min(1, Math.Min(i + 1, frames - i) / 15.0);
                     for (int k = 0; k < rgb.Length; k++)
-                        indices[k] = (byte)(((rgb[k] >> 8) & 255) * fade);
+                        indices[k] = (byte)(((rgb[k] >> (guide ? 16 : 8)) & 255) * fade);
                     BitmapSource sample = BitmapSource.Create(width, height, 96, 96,
                         System.Windows.Media.PixelFormats.Indexed8, palette, indices, width);
                     encoder.Frames.Add(BitmapFrame.Create(sample));
@@ -45,7 +56,7 @@ namespace Verdant
             }
 
             using (MemoryStream stream = new MemoryStream())
-            using (FileStream file = File.Create(@"artifacts\Verdant.gif"))
+            using (FileStream file = File.Create(path))
             {
                 encoder.Save(stream);
                 byte[] gif = stream.ToArray();

@@ -12,11 +12,17 @@ int main(int argc, char **argv) {
         NSRect rect = NSMakeRect(0, 0, 640, 360);
         ScreenSaverView *view = [[viewClass alloc] initWithFrame:rect isPreview:YES];
         if (!view.hasConfigureSheet || !view.configureSheet) return 4;
-        NSImage *image = [[NSImage alloc] initWithSize:rect.size];
-        [image lockFocus];
+        int choices = 0;
+        for (NSView *control in view.configureSheet.contentView.subviews)
+            if ([control isKindOfClass:NSSegmentedControl.class]) ++choices;
+        if (choices != 5) return 6;
+        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+            pixelsWide:640 pixelsHigh:360 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
         [view drawRect:rect];
-        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithFocusedViewRect:rect];
-        [image unlockFocus];
+        [NSGraphicsContext restoreGraphicsState];
         int lit = 0;
         for (NSInteger y = 0; y < bitmap.pixelsHigh; y += 3)
             for (NSInteger x = 0; x < bitmap.pixelsWide; x += 3) {

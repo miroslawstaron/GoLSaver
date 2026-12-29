@@ -33,7 +33,7 @@ try {
     }
     if ($Record) {
         $wpf = Join-Path (Split-Path $compiler) 'WPF'
-        & $compiler @flags /target:exe /main:Verdant.Record /out:artifacts\Record.exe `
+        & $compiler @flags $guide /target:exe /main:Verdant.Record /out:artifacts\Record.exe `
             "/lib:$wpf" /reference:WindowsBase.dll /reference:PresentationCore.dll `
             /reference:System.Xaml.dll @sources tests\Record.cs
         if ($LASTEXITCODE) { throw 'Recorder compilation failed.' }

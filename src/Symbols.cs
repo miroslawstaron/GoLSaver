@@ -14,12 +14,12 @@ namespace Verdant
         public readonly int Count;
         private readonly Bitmap[,] tiles;
 
-        public Symbols(int pitch, int style)
+        public Symbols(int pitch, int style, Color tint)
         {
             Count = style == 0 ? 9 : style == 1 ? 2 : 1;
             tiles = new Bitmap[Count, Levels + 1];
             for (int i = 0; i < Count; i++)
-            using (Bitmap original = DrawSymbol(pitch, style, i))
+            using (Bitmap original = DrawSymbol(pitch, style, i, tint))
             {
                 int[] rgb = new int[pitch * pitch];
                 Rectangle rect = new Rectangle(0, 0, pitch, pitch);
@@ -48,7 +48,7 @@ namespace Verdant
 
         public Bitmap this[int symbol, int level] { get { return tiles[symbol, level]; } }
 
-        private static Bitmap DrawSymbol(int pitch, int style, int symbol)
+        private static Bitmap DrawSymbol(int pitch, int style, int symbol, Color tint)
         {
             // Supersample in a 24-unit coordinate system to keep fine strokes
             // legible even in the miniature Windows preview.
@@ -66,15 +66,14 @@ namespace Verdant
                 path.AddEllipse(0, 0, 24, 24);
                 using (PathGradientBrush halo = new PathGradientBrush(path))
                 {
-                    halo.CenterColor = Color.FromArgb(0, 45, 20);
+                    halo.CenterColor = Color.FromArgb(tint.R / 6, tint.G / 6, tint.B / 6);
                     halo.SurroundColors = new Color[] { Color.Black };
                     halo.SetBlendTriangularShape(0.9f);
                     g.FillPath(halo, path);
                 }
 
-                Color green = Color.FromArgb(81, 236, 142);
-                using (Pen pen = new Pen(green, pitch < 13 ? 2.45f : 1.85f))
-                using (Brush ink = new SolidBrush(green))
+                using (Pen pen = new Pen(tint, pitch < 13 ? 2.45f : 1.85f))
+                using (Brush ink = new SolidBrush(tint))
                 {
                     pen.StartCap = pen.EndCap = LineCap.Round;
                     pen.LineJoin = LineJoin.Round;

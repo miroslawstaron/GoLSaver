@@ -15,7 +15,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Verdant")]
 #endif
 [assembly: AssemblyDescription("Verdant • Conway’s Game of Life")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace Verdant
 {
@@ -26,7 +26,16 @@ namespace Verdant
 #else
         private const string Path = @"Software\VerdantSaver";
 #endif
-        public int Style, Size = 1, Speed = 1, Brightness = 1;
+        public int Style, Size = 1, Speed = 1, Brightness = 1, Palette;
+        public Color Tint
+        {
+            get
+            {
+                if (Palette == 1) return Color.FromArgb(242, 188, 116);
+                if (Palette == 2) return Color.FromArgb(106, 200, 239);
+                return Color.FromArgb(81, 236, 142);
+            }
+        }
 
         private static int Read(RegistryKey key, string name, int fallback)
         {
@@ -42,6 +51,7 @@ namespace Verdant
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(Path))
                 {
                     if (key == null) return s;
+                    s.Palette = Read(key, "Palette", s.Palette);
                     s.Style = Read(key, "Style", s.Style);
                     s.Size = Read(key, "Size", s.Size);
                     s.Speed = Read(key, "Speed", s.Speed);
@@ -58,6 +68,7 @@ namespace Verdant
         {
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Path))
             {
+                key.SetValue("Palette", Palette);
                 key.SetValue("Style", Style);
                 key.SetValue("Size", Size);
                 key.SetValue("Speed", Speed);
@@ -184,7 +195,7 @@ namespace Verdant
             double time = clock.Elapsed.TotalSeconds + (quickStart ? 3 : 0);
             field.Draw(e.Graphics, time);
 #if GUIDE
-            Guide.Draw(e.Graphics, ClientSize, time + (quickStart ? 10 : 0));
+            Guide.Draw(e.Graphics, ClientSize, time + (quickStart ? 16 : 0), settings.Tint);
 #endif
             timer.Interval = quickStart ? 50 : field.CurrentPitch < 2 ? 66 : 33;
         }

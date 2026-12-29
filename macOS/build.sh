@@ -6,7 +6,7 @@ mkdir -p "$out"
 
 xcrun clang++ -std=c++17 -Wall -Wextra -O2 Tests.cpp -o "$out/Tests"
 "$out/Tests"
-flags=(-std=c++17 -Wall -O2 -fobjc-arc -framework Cocoa -framework ScreenSaver -framework CoreGraphics)
+flags=(-std=c++17 -Wall -O2 -fobjc-arc -framework Cocoa -framework ScreenSaver -framework CoreGraphics -framework CoreText)
 xcrun clang++ "${flags[@]}" Smoke.mm -o "$out/Smoke"
 
 build_saver() {
@@ -23,8 +23,8 @@ build_saver() {
     <key>CFBundleIdentifier</key><string>io.github.miroslawstaron.$exe</string>
     <key>CFBundleName</key><string>$name</string>
     <key>CFBundlePackageType</key><string>BNDL</string>
-    <key>CFBundleShortVersionString</key><string>1.2</string>
-    <key>CFBundleVersion</key><string>120</string>
+    <key>CFBundleShortVersionString</key><string>1.3</string>
+    <key>CFBundleVersion</key><string>130</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>NSPrincipalClass</key><string>$principal</string>
 </dict></plist>

@@ -53,24 +53,38 @@ namespace Verdant
                 Check(Symbols.Select(2, count) == 0, "Dot style");
             }
 
-            Viewport view = new Viewport(new Size(1920, 1080), 27);
-            for (int i = 0; i < 80; i++) view.Observe(i / 4.0, i == 30 ? 900 : 40);
-            Check(view.Pitch(20) == 27, "Sparse or transient population");
-            double previous = 27;
-            for (int i = 80; i <= 280; i++)
+            CellBounds bounds = new CellBounds(3, 3, 6, 6);
+            for (int i = 0; i < 4; i++)
             {
-                double time = i / 4.0;
-                view.Observe(time, 1000);
-                double pitch = view.Pitch(time);
-                Check(pitch <= previous && previous - pitch < 1, "Gradual zoom");
-                previous = pitch;
+                Life edge = new Life(12, 12);
+                int start = i < 2 ? 5 * 12 + (i == 0 ? 3 : 8) : (i == 2 ? 3 : 8) * 12 + 5;
+                int stride = i < 2 ? 12 : 1;
+                edge.Cells[start - stride] = edge.Cells[start] = edge.Cells[start + stride] = 1;
+                edge.Step();
+                Check(bounds.Crossed(edge), "Blinker crossed edge " + i);
+                Check(!new CellBounds(1, 1, 10, 10).Crossed(edge), "Blinker stayed inside");
             }
-            Check(previous == 1, "Single-pixel resolution");
-            view.Observe(71, 10);
-            Check(view.Pitch(72) == 1, "No zoom oscillation");
+            Life outside = new Life(12, 12);
+            outside.Cells[16] = outside.Cells[17] = outside.Cells[18] = 1;
+            outside.Step();
+            Check(!bounds.Crossed(outside), "Unrelated off-screen birth");
+            Life dense = new Life(12, 12);
+            for (int y = 3; y < 9; y++)
+            for (int x = 3; x < 9; x++)
+                dense.Cells[y * 12 + x] = 20;
+            Check(!bounds.Crossed(dense), "Density alone cannot trigger zoom");
+
+            Viewport view = new Viewport(27);
+            view.Observe(60, false);
+            Check(view.Pitch(60) == 27, "No timed zoom");
+            view.Observe(61, true);
+            Check(view.Pitch(61) == 27 && view.Pitch(62) < 27, "Gradual zoom on crossing");
+            Check(view.Pitch(65) == view.Pitch(150) && view.Pitch(150) > 20, "Zoom stops after one step");
+            for (int i = 0; i < 30; i++) view.Observe(160 + 3 * i, true);
+            Check(view.Pitch(260) == 1, "Single-pixel limit after repeated crossings");
             view.Reset();
-            Check(view.Pitch(0) == 27, "Zoom resets for new field");
-            Console.WriteLine("Passed: glyphs, binary survival, sparse field, dense field, zoom stability.");
+            Check(view.Pitch(0) == 27, "Opening scale restored");
+            Console.WriteLine("Passed: glyphs, binary survival, all four edges and zoom stability.");
         }
 
         private static void CheckArguments()
@@ -91,6 +105,7 @@ namespace Verdant
             using (Field field = new Field(frame.Size, new Settings(), 42))
             {
                 field.Draw(output, 0);
+                Check(field.CurrentPitch == 25, "Close opening view");
                 Check(frame.GetPixel(300, 240).ToArgb() == Color.Black.ToArgb(), "Fade from black");
                 field.Draw(output, 5.5);
                 frame.Save(@"artifacts\Preview.png", ImageFormat.Png);
@@ -110,20 +125,39 @@ namespace Verdant
                 for (int i = 1; i <= 100; i++) field.Draw(output, 5.5 + i / 30.0);
                 Console.WriteLine("1280 x 720: {0:F2} ms per offscreen frame.", watch.Elapsed.TotalMilliseconds / 100);
                 field.Draw(output, 24);
-                Console.WriteLine("Measured pitch at 24 seconds: {0:F2} px (started at 18).", field.CurrentPitch);
-                Check(field.CurrentPitch < 18 && field.CurrentPitch >= 1, "Population drives the camera");
+                Console.WriteLine("Measured pitch at 24 seconds: {0:F2} px (started at 25).", field.CurrentPitch);
+                Check(field.CurrentPitch <= 25 && field.CurrentPitch >= 1, "Valid spacing");
                 frame.Save(@"artifacts\Expanded.png", ImageFormat.Png);
-                field.Draw(output, 55);
-                Check(field.CurrentPitch == 1, "One pixel per cell in the live simulation");
-                frame.Save(@"artifacts\Pixels.png", ImageFormat.Png);
-                Guide.Draw(output, frame.Size, 23);
+                Guide.Draw(output, frame.Size, 23, new Settings().Tint);
                 frame.Save(@"artifacts\Guide.png", ImageFormat.Png);
                 output.Clear(Color.White);
-                Guide.Draw(output, frame.Size, Guide.Duration + 0.1);
-                Guide.Draw(output, frame.Size, Guide.Duration + 29.99);
+                Guide.Draw(output, frame.Size, Guide.Duration + 0.1, new Settings().Tint);
+                Guide.Draw(output, frame.Size, Guide.Duration + 29.99, new Settings().Tint);
                 Check(frame.GetPixel(1100, 300).ToArgb() == Color.White.ToArgb(), "30-second clear interval");
-                Guide.Draw(output, frame.Size, Guide.Duration + Guide.Pause + 8);
+                Guide.Draw(output, frame.Size, Guide.Duration + Guide.Pause + 8, new Settings().Tint);
                 Check(frame.GetPixel(1100, 300).ToArgb() != Color.White.ToArgb(), "Guide restarts");
+            }
+            for (int index = 1; index <= 2; index++)
+            {
+                Settings options = new Settings { Palette = index };
+                using (Bitmap sample = new Bitmap(1280, 720))
+                using (Graphics canvas = Graphics.FromImage(sample))
+                using (Field colored = new Field(sample.Size, options, 42))
+                {
+                    colored.Draw(canvas, 13);
+                    Guide.Draw(canvas, sample.Size, 23, options.Tint);
+                    int lit = 0;
+                    for (int y = 0; y < sample.Height; y += 2)
+                    for (int x = 0; x < sample.Width; x += 2)
+                    {
+                        Color c = sample.GetPixel(x, y);
+                        if (c.G < 20) continue;
+                        Check(index == 1 ? c.R > c.G && c.G > c.B : c.B > c.G && c.G > c.R, "Palette coverage");
+                        lit++;
+                    }
+                    Check(lit > 500, "Tinted preview");
+                    sample.Save(index == 1 ? @"artifacts\Sepia.png" : @"artifacts\Ice.png", ImageFormat.Png);
+                }
             }
             for (int i = 0; i < 3; i++)
             using (Bitmap frame = new Bitmap(153, 94))
@@ -150,18 +184,19 @@ namespace Verdant
                 expected[i] = (byte)(n == 3 || (life.Cells[i] == 1 && n == 2) ? life.Cells[i] + 1 : 0);
             }
             life.Step();
-            Life grown = life.Expand(512, 512, random);
+            Life grown = life.Expand(512, 512);
             for (int i = 0; i < expected.Length; i++)
                 Check(grown.Cells[(128 + i / 256) * 512 + 128 + i % 256] == expected[i], "Large board rule parity");
             using (Bitmap frame = new Bitmap(3840, 2160))
             using (Graphics output = Graphics.FromImage(frame))
             using (Field field = new Field(frame.Size, new Settings(), 42))
             {
+                field.Draw(output, 0);
+                Check(field.CurrentPitch == 74, "4K starts with large glyphs");
                 field.Draw(output, 55);
-                Check(field.CurrentPitch == 1, "4K single-pixel zoom");
                 Stopwatch timer = Stopwatch.StartNew();
                 for (int i = 1; i <= 15; i++) field.Draw(output, 55 + i / 15.0);
-                Console.WriteLine("4K at one pixel per cell: {0:F1} ms/frame", timer.Elapsed.TotalMilliseconds / 15);
+                Console.WriteLine("4K rendering: {0:F1} ms/frame", timer.Elapsed.TotalMilliseconds / 15);
             }
         }
 

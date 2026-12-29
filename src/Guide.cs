@@ -26,12 +26,12 @@ namespace Verdant
             return t * t * (3 - 2 * t);
         }
 
-        public static void Draw(Graphics g, Size size, double seconds)
+        public static void Draw(Graphics g, Size size, double seconds, Color tint)
         {
             double time = seconds % (Duration + Pause);
             if (time >= Duration) return;
 
-            float w = Math.Min(size.Width * 0.405f, size.Height * 0.79f);
+            float w = Math.Min(size.Width * 0.435f, size.Height * 0.82f);
             float center = size.Width - 0.52f * w;
             int opacity = (int)(245 * Smooth(Math.Min(time, Duration - time) / 2));
             if (opacity == 0 || w < 1) return;
@@ -55,19 +55,31 @@ namespace Verdant
                     double q = (time - i * Gap) / Travel;
                     string text = Lines[i];
                     if (q <= 0 || q >= 1 || text.Length == 0) continue;
-                    // Perspective shortens both letters and spacing toward the horizon.
-                    double z = q / (0.55 + 0.45 * q);
-                    int alpha = (int)(255 * Smooth(z / 0.10) * Smooth((1 - z) / 0.18));
+                    // Project every outline onto a receding plane. Keep extra
+                    // leading at the far end so the last rows remain distinct.
+                    double z = q / (0.65 + 0.35 * q);
+                    int alpha = (int)(255 * Smooth(z / 0.08) * Smooth((1 - z) / 0.20));
                     bool heading = text[0] == '#';
                     if (heading) text = text.Substring(1);
-                    float em = (float)(w * (heading ? 0.055 : 0.049) * (1 - 0.45 * z));
-                    Color ink = heading ? Color.FromArgb(alpha, 79, 222, 138) : Color.FromArgb(alpha, 128, 194, 153);
+                    float em = w * (heading ? 0.064f : 0.055f);
+                    Color ink = heading ? Color.FromArgb(alpha, tint) : Color.FromArgb(alpha,
+                        58 + tint.R * 3 / 5, 58 + tint.G * 3 / 5, 58 + tint.B * 3 / 5);
                     using (Brush brush = new SolidBrush(ink))
                     using (GraphicsPath path = new GraphicsPath())
                     {
                         path.AddString(text, family, (int)(heading ? FontStyle.Bold : FontStyle.Regular), em,
-                            new PointF(center, (float)((1 - z) * size.Height)), format);
-                        g.FillPath(brush, path);
+                            PointF.Empty, format);
+                        PointF[] points = path.PathPoints;
+                        double scale = 1 - 0.80 * z;
+                        double height = size.Height * 0.94;
+                        for (int p = 0; p < points.Length; p++)
+                        {
+                            double dy = points[p].Y * scale * (0.87 - 0.28 * z);
+                            points[p].X = center + (float)(points[p].X * (scale + 0.80 * dy / height));
+                            points[p].Y = (float)(size.Height - height * z + dy);
+                        }
+                        using (GraphicsPath projected = new GraphicsPath(points, path.PathTypes, path.FillMode))
+                            g.FillPath(brush, projected);
                     }
                 }
             }

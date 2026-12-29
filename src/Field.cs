@@ -6,64 +6,75 @@ using System.Runtime.InteropServices;
 
 namespace Verdant
 {
-    // Visible population is compared to the starting view's capacity. A
-    // short hold filters oscillators. Zoom only reverses during a black fade.
+    // Bounds are inclusive and measured at cell centers. Check only the one-cell
+    // ring outside the camera, comparing both generations in the SAME frame.
+    internal struct CellBounds
+    {
+        private readonly int left, top, right, bottom;
+
+        public CellBounds(double x, double y, double width, double height)
+        {
+            left = (int)Math.Ceiling(x - 0.5);
+            top = (int)Math.Ceiling(y - 0.5);
+            right = (int)Math.Ceiling(x + width - 0.5) - 1;
+            bottom = (int)Math.Ceiling(y + height - 0.5) - 1;
+        }
+
+        private static int Index(Life life, int x, int y)
+        {
+            return (y + life.Height) % life.Height * life.Width + (x + life.Width) % life.Width;
+        }
+
+        private bool OutwardBirth(Life life, int x, int y)
+        {
+            if (life.Cells[Index(life, x, y)] != 1) return false;
+            for (int j = Math.Max(top, y - 1); j <= Math.Min(bottom, y + 1); j++)
+            for (int k = Math.Max(left, x - 1); k <= Math.Min(right, x + 1); k++)
+                if (life.Previous[Index(life, k, j)] != 0) return true;
+            return false;
+        }
+
+        public bool Crossed(Life life)
+        {
+            for (int x = left - 1; x <= right + 1; x++)
+                if (OutwardBirth(life, x, top - 1) || OutwardBirth(life, x, bottom + 1)) return true;
+            for (int y = top; y <= bottom; y++)
+                if (OutwardBirth(life, left - 1, y) || OutwardBirth(life, right + 1, y)) return true;
+            return false;
+        }
+    }
+
     internal sealed class Viewport
     {
-        private static readonly double[] Threshold = { 0.085, 0.135, 0.21, 0.30 };
-        private static readonly double[] Zoom = { 1, 1.5, 2.15, 3 };
-        private const double Duration = 5.0;
-        public readonly int InitialPitch, BasePitch;
-        private readonly double capacity;
-        private double since, transition;
-        private int stage;
+        private const double Duration = 2.4;
+        public readonly int InitialPitch;
+        private double from, target, transition;
 
-        public Viewport(Size size, int pitch)
+        public Viewport(int pitch)
         {
             InitialPitch = pitch;
-            BasePitch = Math.Max(6, (pitch + 2) / 3);
-            capacity = (double)size.Width * size.Height / (pitch * pitch);
             Reset();
         }
 
         public void Reset()
         {
-            stage = 0;
-            since = -1;
-            transition = 0;
-        }
-
-        private double Spacing(int step)
-        {
-            return Math.Max(BasePitch, InitialPitch / Zoom[step]);
+            from = target = InitialPitch;
+            transition = -Duration;
         }
 
         public double Pitch(double time)
         {
-            if (stage == 0) return InitialPitch;
-            if (stage == 4)
-            {
-                double u = Math.Max(0, Math.Min(1, (time - transition) / 22));
-                return Math.Pow(Spacing(3), 1 - u * u * (3 - 2 * u));
-            }
             double t = Math.Max(0, Math.Min(1, (time - transition) / Duration));
-            double from = Spacing(stage - 1);
-            return from + (Spacing(stage) - from) * t * t * (3 - 2 * t);
+            return from + (target - from) * t * t * (3 - 2 * t);
         }
 
-        public void Observe(double time, int population)
+        public void Observe(double time, bool crossed)
         {
-            if (stage == Threshold.Length ||
-                time < (stage == 0 ? 2 : transition + Duration)) return;
-            double threshold = Math.Min(Threshold[stage], 0.06 * Math.Pow(InitialPitch / Spacing(stage), 2) + 0.025);
-            if (population < capacity * threshold) since = -1;
-            else if (since < 0) since = time;
-            else if (time - since >= 1)
-            {
-                stage++;
-                transition = time;
-                since = -1;
-            }
+            // One modest pullback per crossing. Never queue another zoom.
+            if (!crossed || target <= 1 || time < transition + Duration) return;
+            from = target;
+            target = Math.Max(1, from / 1.18);
+            transition = time;
         }
     }
 
@@ -77,6 +88,7 @@ namespace Verdant
         private Bitmap dots;
         private int[] pixels;
         private readonly int style;
+        private readonly Color tint;
         private readonly Size size;
         private readonly Viewport view;
         private readonly double rate, intensity;
@@ -92,20 +104,21 @@ namespace Verdant
             style = settings.Style;
             int shorter = Math.Min(size.Width, size.Height);
             double scale = new double[] { 0.75, 1, 1.4 }[settings.Size];
-            int pitch = Math.Max(8, Math.Min(80, (int)Math.Round(Math.Max(10, shorter / 41.0) * scale)));
+            int pitch = Math.Max(8, Math.Min(80, (int)Math.Round(Math.Max(10, shorter / 29.0) * scale)));
             rate = new double[] { 1.6, 3.0, 5.0 }[settings.Speed];
             intensity = new double[] { 0.4, 0.74, 1.0 }[settings.Brightness];
-            view = new Viewport(size, pitch);
+            view = new Viewport(pitch);
+            tint = settings.Tint;
 
-            symbols = new Symbols(pitch, style);
+            symbols = new Symbols(pitch, style, tint);
             Restart(0);
         }
 
         private void Restart(double now)
         {
-            int min = view.BasePitch;
-            life = new Life((size.Width + min - 1) / min + 48, (size.Height + min - 1) / min + 48);
-            life.Seed(random);
+            int columns = size.Width / view.InitialPitch, rows = size.Height / view.InitialPitch;
+            life = new Life(columns + 50, rows + 50);
+            life.Seed(random, columns, rows);
             view.Reset();
             quietSteps = 0;
             start = lastStep = now;
@@ -182,7 +195,7 @@ namespace Verdant
                 w = Math.Min(size.Width, Math.Max(w * 2, (int)(size.Width / pitch) + 48));
             if (size.Height / pitch + 32 > h && h < size.Height)
                 h = Math.Min(size.Height, Math.Max(h * 2, (int)(size.Height / pitch) + 48));
-            if (w != life.Width || h != life.Height) life = life.Expand(w, h, random);
+            if (w != life.Width || h != life.Height) life = life.Expand(w, h);
         }
 
         // At long range use one raster upload instead of a drawing call
@@ -211,7 +224,7 @@ namespace Verdant
                     if (++column == life.Width) column = 0;
                     if (cur[i] == 0 && prev[i] == 0) continue;
                     double l = brightness * (Light(prev[i]) * (1 - t) + Light(cur[i]) * t);
-                    int rgb = ((int)(81 * l) << 16) | ((int)(236 * l) << 8) | (int)(142 * l);
+                    int rgb = ((int)(tint.R * l) << 16) | ((int)(tint.G * l) << 8) | (int)(tint.B * l);
                     int px = (int)Math.Floor((x - left + 0.5) * pitch) - diameter / 2;
                     if (diameter == 1)
                     {
@@ -240,9 +253,12 @@ namespace Verdant
                 Grow(view.Pitch(elapsed + 1 / rate));
                 life.Step();
                 if (view.Pitch(elapsed) > 7) UpdateSymbols();
-                int visible = Visit(null, elapsed, view.Pitch(elapsed), 0, 0);
-                view.Observe(elapsed, visible);
-                quietSteps = life.Births == 0 || life.Population < life.Cells.Length * 0.025 || visible == 0
+                double pitch = view.Pitch(elapsed);
+                double width = size.Width / pitch, height = size.Height / pitch;
+                CellBounds bounds = new CellBounds((life.Width - width) / 2 + elapsed * 0.09,
+                    (life.Height - height) / 2 + elapsed * 0.06, width, height);
+                view.Observe(elapsed, pitch > 1 && bounds.Crossed(life));
+                quietSteps = life.Births == 0 || Visit(null, elapsed, pitch, 0, 0) == 0
                     ? quietSteps + 1 : 0;
                 if (quietSteps > rate * 4) end = Math.Min(end, now + Fade);
             }

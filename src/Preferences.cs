@@ -22,7 +22,7 @@ namespace Verdant
             AutoScaleMode = AutoScaleMode.None;
             Font = normal;
             Text = Application.ProductName + " Screen Saver";
-            ClientSize = new Size(494, 548);
+            ClientSize = new Size(494, 593);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -61,9 +61,12 @@ namespace Verdant
             Choices("Brightness", 411, new[] { "Dim", "Soft", "Bright" }, options.Brightness,
                 delegate(int n) { settings.Brightness = n; });
 
-            Caption("As more cells come into view, the field zooms out.", 21, 453, 456, 24).ForeColor = Muted;
-            Button cancel = MakeButton("Cancel", 270, 492, 96, false);
-            Button save = MakeButton("Save", 376, 492, 96, true);
+            Choices("Color", 456, new[] { "Green", "Sepia", "Ice blue" }, options.Palette,
+                delegate(int n) { settings.Palette = n; });
+
+            Caption("Zoom follows cells that grow past the screen edge.", 21, 498, 456, 24).ForeColor = Muted;
+            Button cancel = MakeButton("Cancel", 270, 537, 96, false);
+            Button save = MakeButton("Save", 376, 537, 96, true);
             cancel.DialogResult = DialogResult.Cancel;
             CancelButton = cancel;
             AcceptButton = save;
@@ -91,7 +94,7 @@ namespace Verdant
             using (Graphics canvas = CreateGraphics()) scale = canvas.DpiX / 96f;
             if (scale != 1)
             {
-                ClientSize = new Size((int)Math.Round(494 * scale), (int)Math.Round(548 * scale));
+                ClientSize = new Size((int)Math.Round(494 * scale), (int)Math.Round(593 * scale));
                 ScaleLayout(this, scale);
                 CenterToScreen();
             }
