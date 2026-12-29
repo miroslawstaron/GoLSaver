@@ -1,0 +1,5 @@
+/artifacts/
+/Verdant.scr
+*.exe
+*.pdb
+.vs/
