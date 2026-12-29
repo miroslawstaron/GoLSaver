@@ -1,0 +1,27 @@
+name: Build macOS screen savers
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "macOS/**"
+      - "shared/Guide.txt"
+      - ".github/workflows/macos.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile universal bundles and test native previews
+        run: bash macOS/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Verdant-macOS
+          path: macOS/build/*-macOS.zip
+          if-no-files-found: error

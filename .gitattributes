@@ -1,0 +1,2 @@
+*.sh text eol=lf
+shared/Guide.txt text eol=lf

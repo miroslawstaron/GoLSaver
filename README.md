@@ -1,5 +1,7 @@
 # Verdant
 
+[Build for macOS](macOS/README.md) · [Download Verdant 1.1 for Windows](https://github.com/miroslawstaron/GoLSaver/releases/download/v1.1/Verdant.scr)
+
 A Windows screen saver that plays Conway’s Game of Life in green on true black. Each symbol is one live cell. The field wraps at the edges, so a glider can leave one side and return on the other.
 
 ![Green Life colonies on a black screen](docs/Preview.png)

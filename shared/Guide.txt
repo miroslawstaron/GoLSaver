@@ -1,0 +1,78 @@
+#THE GAME OF LIFE
+A universe of squares
+
+Mathematician John Conway
+invented this zero-player game.
+In 1970, Martin Gardner shared
+it in Scientific American.
+
+#HOW DO YOU WIN?
+There is no score or finish line.
+Choose a starting pattern and
+the rules take it from there.
+
+Can you find a shape that
+stays still, one that blinks
+and one that travels?
+
+#ONE TICK OF THE CLOCK
+Each square is alive or empty.
+Count the live cells in the
+eight squares around it.
+Diagonals count too.
+
+Every square looks at the
+same moment in time.
+Then all of them change
+together.
+
+#BIRTH
+An empty square with exactly
+three live neighbors comes
+to life. Otherwise it stays
+empty.
+
+#SURVIVAL
+A living cell with two or three
+live neighbors survives.
+
+With fewer than two, it dies
+of isolation. With four or
+more, it dies of overcrowding.
+
+#SPOT A STILL LIFE
+Look for four cells packed
+into a square. Each one has
+three neighbors. Left alone,
+the block lasts forever.
+
+#CATCH A BLINKER
+Three cells in a straight line
+turn a quarter turn each tick.
+Two ticks bring them back
+to where they started.
+
+#FOLLOW A GLIDER
+Five cells can travel.
+After four ticks, a glider
+has its old shape again,
+one square farther along
+a diagonal.
+
+#A FIFTY-DOLLAR PUZZLE
+Could a small pattern grow
+forever on an endless grid?
+Conway offered $50 for
+an answer.
+
+In 1970, Bill Gosper and
+his team found a pattern
+that fires a new glider
+every 30 ticks.
+
+#BACK TO THE FIELD
+This world wraps around.
+A glider leaving one edge
+can return on the other.
+
+How far can you follow one?

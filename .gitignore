@@ -1,4 +1,7 @@
 /artifacts/
+/macOS/build/
+*.scr
+.DS_Store
 /Verdant.scr
 *.exe
 *.pdb
