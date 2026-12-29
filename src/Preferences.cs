@@ -21,7 +21,7 @@ namespace Verdant
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.None;
             Font = normal;
-            Text = "Verdant Screen Saver";
+            Text = Application.ProductName + " Screen Saver";
             ClientSize = new Size(494, 548);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
@@ -40,7 +40,7 @@ namespace Verdant
                         e.Graphics.FillEllipse(brush, (i % 3) * unit, (i / 3) * unit, 0.8f * unit, 0.8f * unit);
             };
             Controls.Add(logo);
-            Label title = Caption("Verdant", 72, 10, 244, 32);
+            Label title = Caption(Application.ProductName, 72, 10, 244, 32);
             title.Font = heading;
             Caption("Conway’s Game of Life", 73, 42, 244, 23).ForeColor = Muted;
             Button test = MakeButton("Full screen", 352, 24, 120, false);

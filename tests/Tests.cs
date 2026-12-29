@@ -57,7 +57,7 @@ namespace Verdant
             for (int i = 0; i < 80; i++) view.Observe(i / 4.0, i == 30 ? 900 : 40);
             Check(view.Pitch(20) == 27, "Sparse or transient population");
             double previous = 27;
-            for (int i = 80; i <= 200; i++)
+            for (int i = 80; i <= 280; i++)
             {
                 double time = i / 4.0;
                 view.Observe(time, 1000);
@@ -65,9 +65,9 @@ namespace Verdant
                 Check(pitch <= previous && previous - pitch < 1, "Gradual zoom");
                 previous = pitch;
             }
-            Check(previous == 9, "Nine times the area");
-            view.Observe(51, 10);
-            Check(view.Pitch(52) == 9, "No zoom oscillation");
+            Check(previous == 1, "Single-pixel resolution");
+            view.Observe(71, 10);
+            Check(view.Pitch(72) == 1, "No zoom oscillation");
             view.Reset();
             Check(view.Pitch(0) == 27, "Zoom resets for new field");
             Console.WriteLine("Passed: glyphs, binary survival, sparse field, dense field, zoom stability.");
@@ -111,8 +111,19 @@ namespace Verdant
                 Console.WriteLine("1280 x 720: {0:F2} ms per offscreen frame.", watch.Elapsed.TotalMilliseconds / 100);
                 field.Draw(output, 24);
                 Console.WriteLine("Measured pitch at 24 seconds: {0:F2} px (started at 18).", field.CurrentPitch);
-                Check(field.CurrentPitch < 18 && field.CurrentPitch >= 6, "Population drives the camera");
+                Check(field.CurrentPitch < 18 && field.CurrentPitch >= 1, "Population drives the camera");
                 frame.Save(@"artifacts\Expanded.png", ImageFormat.Png);
+                field.Draw(output, 55);
+                Check(field.CurrentPitch == 1, "One pixel per cell in the live simulation");
+                frame.Save(@"artifacts\Pixels.png", ImageFormat.Png);
+                Guide.Draw(output, frame.Size, 23);
+                frame.Save(@"artifacts\Guide.png", ImageFormat.Png);
+                output.Clear(Color.White);
+                Guide.Draw(output, frame.Size, Guide.Duration + 0.1);
+                Guide.Draw(output, frame.Size, Guide.Duration + 29.99);
+                Check(frame.GetPixel(1100, 300).ToArgb() == Color.White.ToArgb(), "30-second clear interval");
+                Guide.Draw(output, frame.Size, Guide.Duration + Guide.Pause + 8);
+                Check(frame.GetPixel(1100, 300).ToArgb() != Color.White.ToArgb(), "Guide restarts");
             }
             for (int i = 0; i < 3; i++)
             using (Bitmap frame = new Bitmap(153, 94))
@@ -126,6 +137,34 @@ namespace Verdant
             Console.WriteLine("Passed: rendering, three styles, field renewals, long pause.");
         }
 
+        private static void CheckLarge()
+        {
+            Life life = new Life(256, 256);
+            Random random = new Random(12);
+            for (int i = 0; i < life.Cells.Length; i++)
+                life.Cells[i] = (byte)(random.Next(4) == 0 ? 1 : 0);
+            byte[] expected = new byte[life.Cells.Length];
+            for (int i = 0; i < expected.Length; i++)
+            {
+                int n = life.Neighbors(i);
+                expected[i] = (byte)(n == 3 || (life.Cells[i] == 1 && n == 2) ? life.Cells[i] + 1 : 0);
+            }
+            life.Step();
+            Life grown = life.Expand(512, 512, random);
+            for (int i = 0; i < expected.Length; i++)
+                Check(grown.Cells[(128 + i / 256) * 512 + 128 + i % 256] == expected[i], "Large board rule parity");
+            using (Bitmap frame = new Bitmap(3840, 2160))
+            using (Graphics output = Graphics.FromImage(frame))
+            using (Field field = new Field(frame.Size, new Settings(), 42))
+            {
+                field.Draw(output, 55);
+                Check(field.CurrentPitch == 1, "4K single-pixel zoom");
+                Stopwatch timer = Stopwatch.StartNew();
+                for (int i = 1; i <= 15; i++) field.Draw(output, 55 + i / 15.0);
+                Console.WriteLine("4K at one pixel per cell: {0:F1} ms/frame", timer.Elapsed.TotalMilliseconds / 15);
+            }
+        }
+
         [STAThread]
         public static void Main()
         {
@@ -134,6 +173,7 @@ namespace Verdant
             CheckSymbolsAndZoom();
             CheckArguments();
             CheckRender();
+            CheckLarge();
         }
     }
 }

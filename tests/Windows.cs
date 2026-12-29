@@ -8,6 +8,7 @@ using System.Windows.Forms;
 
 internal static class WindowsTests
 {
+    private static string executable;
     [DllImport("user32.dll")] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rectangle rect);
@@ -32,7 +33,7 @@ internal static class WindowsTests
 
     private static void Run(string mode, Action<Process> test)
     {
-        using (Process child = Process.Start(new ProcessStartInfo("Verdant.scr", mode)
+        using (Process child = Process.Start(new ProcessStartInfo(executable, mode)
             { UseShellExecute = false, RedirectStandardError = true }))
         {
             try
@@ -40,7 +41,7 @@ internal static class WindowsTests
                 test(child);
                 WaitFor(delegate { return child.HasExited; }, mode + " exit");
                 if (child.ExitCode != 0) throw new Exception("Exit code " + child.ExitCode);
-                Console.WriteLine("Passed: " + mode);
+                Console.WriteLine("Passed: " + executable + " " + mode);
             }
             finally
             {
@@ -91,6 +92,13 @@ internal static class WindowsTests
     public static void Main()
     {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
+        TestEdition("Verdant.scr", "");
+        TestEdition("VerdantGuide.scr", "Guide");
+    }
+
+    private static void TestEdition(string file, string prefix)
+    {
+        executable = file;
         using (Form host = new Form())
         {
             host.ClientSize = new Size(160, 100);
@@ -112,17 +120,15 @@ internal static class WindowsTests
         Run("/c", delegate(Process child) {
             IntPtr dialog = WaitForWindow(child);
             Thread.Sleep(700);
-            CaptureClient(dialog, "Settings");
+            CaptureClient(dialog, prefix + "Settings");
             PostMessage(dialog, 0x10, IntPtr.Zero, IntPtr.Zero);
         });
         Run("/s", delegate(Process child) {
             IntPtr window = WaitForWindow(child);
-            Thread.Sleep(1200);
             if (child.HasExited) throw new Exception("Full-screen mode exited early. " + child.StandardError.ReadToEnd());
             Rectangle area;
             if (!GetClientRect(window, out area) || area.Size != Screen.PrimaryScreen.Bounds.Size)
                 throw new Exception("Expected " + Screen.PrimaryScreen.Bounds.Size + ", got " + area.Size);
-            CaptureClient(window, "FullScreen");
             PostMessage(window, 0x100, new IntPtr(27), IntPtr.Zero);
         });
     }

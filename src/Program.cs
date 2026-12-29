@@ -7,16 +7,25 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+#if GUIDE
+[assembly: AssemblyTitle("Verdant Guide")]
+[assembly: AssemblyProduct("Verdant Guide")]
+#else
 [assembly: AssemblyTitle("Verdant")]
-[assembly: AssemblyDescription("Verdant • Conway’s Game of Life")]
 [assembly: AssemblyProduct("Verdant")]
-[assembly: AssemblyVersion("1.1.0.0")]
+#endif
+[assembly: AssemblyDescription("Verdant • Conway’s Game of Life")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace Verdant
 {
     internal sealed class Settings
     {
+#if GUIDE
+        private const string Path = @"Software\VerdantGuideSaver";
+#else
         private const string Path = @"Software\VerdantSaver";
+#endif
         public int Style, Size = 1, Speed = 1, Brightness = 1;
 
         private static int Read(RegistryKey key, string name, int fallback)
@@ -172,7 +181,12 @@ namespace Verdant
                 field = new Field(ClientSize, settings, seed);
                 clock.Restart();
             }
-            field.Draw(e.Graphics, clock.Elapsed.TotalSeconds + (quickStart ? 3 : 0));
+            double time = clock.Elapsed.TotalSeconds + (quickStart ? 3 : 0);
+            field.Draw(e.Graphics, time);
+#if GUIDE
+            Guide.Draw(e.Graphics, ClientSize, time + (quickStart ? 10 : 0));
+#endif
+            timer.Interval = quickStart ? 50 : field.CurrentPitch < 2 ? 66 : 33;
         }
 
         protected override void Dispose(bool disposing)

@@ -53,8 +53,65 @@ namespace Verdant
             return neighbors == 2 || neighbors == 3;
         }
 
+        public Life Expand(int width, int height, Random random)
+        {
+            Life next = new Life(width, height);
+            int dx = (width - Width) / 2, dy = (height - Height) / 2;
+            // Only the new area gets a seed. Center both generations to
+            // preserve the field and the currently visible fade.
+            random.NextBytes(next.Cells);
+            for (int i = 0; i < next.Cells.Length; i++)
+                next.Cells[i] = next.Previous[i] = (byte)(next.Cells[i] < 38 ? 1 : 0);
+            for (int y = 0; y < Height; y++)
+            {
+                int offset = (dy + y) * width + dx;
+                Array.Copy(Cells, y * Width, next.Cells, offset, Width);
+                Array.Copy(Previous, y * Width, next.Previous, offset, Width);
+            }
+            return next;
+        }
+
+        // Counting outward from live cells keeps large, mostly empty boards
+        // inexpensive. The counts fit in one byte per cell.
+        private byte[] counts;
+
+        private void StepLarge()
+        {
+            byte[] src = Cells, dst = Previous;
+            if (counts == null) counts = new byte[src.Length];
+            else Array.Clear(counts, 0, counts.Length);
+            byte[] n = counts;
+            for (int y = 0; y < Height; y++)
+            {
+                int row = y * Width;
+                int up = y == 0 ? src.Length - Width : row - Width;
+                int down = y + 1 == Height ? 0 : row + Width;
+                for (int x = 0; x < Width; x++)
+                {
+                    if (src[row + x] == 0) continue;
+                    int l = x == 0 ? Width - 1 : x - 1, r = x + 1 == Width ? 0 : x + 1;
+                    n[up+l]++; n[up+x]++; n[up+r]++;
+                    n[row+l]++; n[row+r]++;
+                    n[down+l]++; n[down+x]++; n[down+r]++;
+                }
+            }
+            int population = 0, births = 0;
+            for (int i = 0; i < src.Length; i++)
+            {
+                if (n[i] != 3 && (n[i] != 2 || src[i] == 0)) { dst[i] = 0; continue; }
+                dst[i] = (byte)Math.Min(255, src[i] + 1);
+                population++;
+                if (src[i] == 0) births++;
+            }
+            Population = population;
+            Births = births;
+            Cells = dst;
+            Previous = src;
+        }
+
         public void Step()
         {
+            if (Cells.Length >= 65536) { StepLarge(); return; }
             byte[] src = Cells, dst = Previous;
             Births = Population = 0;
             for (int i = 0; i < src.Length; i++)
