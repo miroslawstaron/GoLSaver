@@ -42,7 +42,7 @@ An empty cell with exactly three live neighbors comes to life. In **Binary** mod
 
 ## Adaptive zoom
 
-Each new field opens at your chosen starting size. When a cell is born just beyond the screen and at least one of its live neighbors was visible, the camera eases back to show 18% more in each direction. It then holds that scale until another crossing. A crowded center, camera drift, and elapsed time alone cannot trigger a zoom.
+Each new field opens at your chosen starting size. When a cell is born just beyond the screen and at least one of its live neighbors was visible, the camera eases back to show about 18% more in each direction. It then holds that scale until another crossing. A crowded center, camera drift, and elapsed time alone cannot trigger a zoom.
 
 The field expands into empty space, preserving existing colonies. With enough crossings, symbols become dots and the spacing can shrink to one physical pixel per cell. Many patterns stay close throughout their lifetime.
 
@@ -53,6 +53,10 @@ The field expands into empty space, preserving existing colonies. With enough cr
 Choose **Green** (default), **Sepia**, or **Ice blue** under **Color**. The tint applies to symbols, dots and the Guide text. The other defaults are **Glyphs**, **Medium**, **Gentle** and **Soft**. Try **Dim** and **Slow** for a dark room. The other symbol sets are binary digits and round dots. On Windows, **Full screen** in the settings window lets you try changes before saving them. **Save** stores your preferences under `HKCU\Software\VerdantSaver` or `HKCU\Software\VerdantGuideSaver`.
 
 Each monitor has its own field. New cells brighten gradually, survivors dim, and the entire field drifts diagonally even when a pattern stabilizes. A field fades to black and starts over after 65–90 seconds, or sooner if activity drops. There is no fixed text, clock, border or visible grid. These choices reduce persistent bright areas. They cannot guarantee protection from OLED burn-in. Keep Windows display sleep enabled for long periods away.
+
+## Processor and battery use
+
+On Windows, Verdant redraws only the cells that changed and sends only those areas to the screen. It runs at about 21 frames a second, or 16 on battery power.
 
 ## Build and verify on Windows
 
@@ -65,6 +69,6 @@ Run these commands from PowerShell in this folder. The build uses the .NET Frame
 .\build.ps1 -Record
 ```
 
-The first test suite checks Life patterns, glyphs, zoom behavior, argument parsing, rendering, fades and restarts. The Windows suite also briefly opens the settings and full-screen windows, verifies the embedded preview, and closes the saver with Escape. The recorder produces eight-second GIFs of both editions, including the Guide in sepia. Generated previews and test executables go in the **artifacts** directory.
+The first test suite checks Life patterns, glyphs, zoom behavior, partial screen updates, argument parsing, rendering, fades and restarts. The Windows suite also briefly opens the settings and full-screen windows, verifies the embedded preview, and closes the saver with Escape. The recorder produces eight-second GIFs of both editions, including the Guide in sepia. Generated previews and test executables go in the **artifacts** directory.
 
 Windows invokes the saver with **/s** for full screen, **/c** or **/c:HWND** for configuration, and **/p HWND** for the embedded preview. Running the program with no arguments opens settings.

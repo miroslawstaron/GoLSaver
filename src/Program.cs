@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -15,7 +16,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Verdant")]
 #endif
 [assembly: AssemblyDescription("Verdant • Conway’s Game of Life")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace Verdant
 {
@@ -149,7 +150,12 @@ namespace Verdant
         private readonly int seed;
         private Settings settings;
         private Field field;
+#if GUIDE
+        private Guide.Overlay overlay;
+#endif
+        private readonly List<Rectangle> changes = new List<Rectangle>();
         private readonly bool quickStart;
+        private int ticks;
 
         public Display(Settings options, int seedValue, bool instant)
         {
@@ -158,18 +164,35 @@ namespace Verdant
             quickStart = instant;
             Dock = DockStyle.Fill;
             BackColor = Color.Black;
-            SetStyle(ControlStyles.Opaque | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
-                     | ControlStyles.OptimizedDoubleBuffer, true);
-            timer.Interval = instant ? 50 : 33;
-            timer.Tick += delegate { Invalidate(); };
+            // The field keeps its own copy of the frame, so Windows Forms
+            // does not need to buffer the whole window again.
+            SetStyle(ControlStyles.Opaque | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
+            timer.Interval = FrameTime();
+            timer.Tick += delegate { Advance(); };
+        }
+
+        // About 21 frames a second, or 16 on battery. Windows timers move in
+        // steps of about 15.6 ms.
+        private static int FrameTime()
+        {
+            return SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline ? 62 : 46;
         }
 
         public void Apply(Settings options)
         {
             settings = options;
+            Clear();
+            Invalidate();
+        }
+
+        private void Clear()
+        {
             if (field != null) field.Dispose();
             field = null;
-            Invalidate();
+#if GUIDE
+            if (overlay != null) overlay.Dispose();
+            overlay = null;
+#endif
         }
 
         protected override void OnResize(EventArgs e)
@@ -184,20 +207,66 @@ namespace Verdant
             timer.Enabled = Visible;
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        private void Advance()
         {
-            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0 || !IsHandleCreated) return;
+            if (++ticks % 100 == 0)
+            {
+                int interval = FrameTime();
+                if (timer.Interval != interval) timer.Interval = interval;
+            }
             if (field == null)
             {
                 field = new Field(ClientSize, settings, seed);
+#if GUIDE
+                overlay = new Guide.Overlay(ClientSize, settings.Tint);
+#endif
                 clock.Restart();
             }
             double time = clock.Elapsed.TotalSeconds + (quickStart ? 3 : 0);
-            field.Draw(e.Graphics, time);
+            field.Render(time);
+            field.Surface.TakeChanges(changes);
 #if GUIDE
-            Guide.Draw(e.Graphics, ClientSize, time + (quickStart ? 16 : 0), settings.Tint);
+            if (overlay.Render(field.Surface, changes, time + (quickStart ? 16 : 0)))
+                changes.Add(new Rectangle(overlay.Left, 0, field.Surface.Width - overlay.Left, field.Surface.Height));
 #endif
-            timer.Interval = quickStart ? 50 : field.CurrentPitch < 2 ? 66 : 33;
+            using (Graphics window = CreateGraphics()) Present(window, changes, false);
+        }
+
+        // Sends only the listed areas to the screen.
+        private void Present(Graphics window, List<Rectangle> areas, bool all)
+        {
+            IntPtr dc = window.GetHdc();
+            try
+            {
+                foreach (Rectangle area in areas)
+                {
+                    Rectangle r = area;
+#if GUIDE
+                    if (overlay.Active) r = Rectangle.FromLTRB(r.Left, r.Top, Math.Min(r.Right, overlay.Left), r.Bottom);
+#endif
+                    field.Surface.Present(dc, r, 0);
+                }
+#if GUIDE
+                if (!overlay.Active) return;
+                overlay.Surface.TakeChanges(changes);
+                if (all)
+                {
+                    changes.Clear();
+                    changes.Add(new Rectangle(0, 0, overlay.Surface.Width, overlay.Surface.Height));
+                }
+                foreach (Rectangle area in changes) overlay.Surface.Present(dc, area, overlay.Left);
+#endif
+            }
+            finally { window.ReleaseHdc(dc); }
+        }
+
+        // Windows asks for a repaint when the window first appears or was covered.
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (field == null) Advance();
+            if (field == null) return;
+            Present(e.Graphics, new List<Rectangle> { ClientRectangle }, true);
         }
 
         protected override void Dispose(bool disposing)
@@ -205,8 +274,7 @@ namespace Verdant
             if (disposing)
             {
                 timer.Dispose();
-                if (field != null) field.Dispose();
-                field = null;
+                Clear();
             }
             base.Dispose(disposing);
         }

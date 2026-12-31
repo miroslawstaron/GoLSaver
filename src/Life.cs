@@ -81,7 +81,7 @@ namespace Verdant
         // inexpensive. The counts fit in one byte per cell.
         private byte[] counts;
 
-        private void StepLarge()
+        public void Step()
         {
             byte[] src = Cells, dst = Previous;
             if (counts == null) counts = new byte[src.Length];
@@ -111,24 +111,6 @@ namespace Verdant
             }
             Population = population;
             Births = births;
-            Cells = dst;
-            Previous = src;
-        }
-
-        public void Step()
-        {
-            if (Cells.Length >= 65536) { StepLarge(); return; }
-            byte[] src = Cells, dst = Previous;
-            Births = Population = 0;
-            for (int i = 0; i < src.Length; i++)
-            {
-                int n = Neighbors(i);
-                int age = src[i];
-                bool alive = age == 0 ? n == 3 : Survives(n);
-                dst[i] = alive ? (byte)Math.Min(255, age + 1) : (byte)0;
-                if (alive) Population++;
-                if (alive && age == 0) Births++;
-            }
             Cells = dst;
             Previous = src;
         }

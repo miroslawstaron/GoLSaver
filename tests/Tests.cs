@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -200,6 +201,67 @@ namespace Verdant
             }
         }
 
+        private static void CheckCovered(int[] before, Surface surface, List<Rectangle> changes, string name)
+        {
+            for (int i = 0; i < before.Length; i++)
+            {
+                if (before[i] == surface.Pixels[i]) continue;
+                bool covered = false;
+                foreach (Rectangle r in changes) covered |= r.Contains(i % surface.Width, i / surface.Width);
+                Check(covered, name + " changed outside the reported area");
+            }
+            Array.Copy(surface.Pixels, before, before.Length);
+        }
+
+        private static void CheckSame(Surface a, Surface b, string name)
+        {
+            for (int i = 0; i < a.Pixels.Length; i++)
+                Check(a.Pixels[i] == b.Pixels[i], name + " differs from a full redraw at " + i);
+        }
+
+        // Partial updates must match a renderer that skipped the frames
+        // between, and every changed pixel must be reported.
+        private static void CheckPartialUpdates()
+        {
+            Size size = new Size(640, 360);
+            for (int style = 0; style < 3; style++)
+            {
+                Settings options = new Settings { Style = style, Speed = style };
+                List<Rectangle> changes = new List<Rectangle>(), panelChanges = new List<Rectangle>();
+                long sent = 0;
+                int frames = 0;
+                bool dots = false;
+                using (Field field = new Field(size, options, 42), sparse = new Field(size, options, 42))
+                using (Guide.Overlay overlay = new Guide.Overlay(size, options.Tint))
+                {
+                    int[] before = new int[field.Surface.Pixels.Length];
+                    int[] panelBefore = new int[overlay.Surface.Pixels.Length];
+                    for (double time = 0; time < 60; time += 0.047, frames++)
+                    {
+                        field.Render(time);
+                        field.Surface.TakeChanges(changes);
+                        CheckCovered(before, field.Surface, changes, "Field");
+                        foreach (Rectangle r in changes) sent += r.Width * r.Height;
+                        overlay.Render(field.Surface, changes, time);
+                        overlay.Surface.TakeChanges(panelChanges);
+                        CheckCovered(panelBefore, overlay.Surface, panelChanges, "Guide");
+                        dots |= field.CurrentPitch <= 7;
+                        if (frames % 37 != 0) continue;
+                        sparse.Render(time);
+                        CheckSame(field.Surface, sparse.Surface, "Field");
+                        using (Guide.Overlay fresh = new Guide.Overlay(size, options.Tint))
+                        {
+                            fresh.Render(sparse.Surface, new List<Rectangle>(), time);
+                            if (fresh.Active) CheckSame(overlay.Surface, fresh.Surface, "Guide");
+                        }
+                    }
+                }
+                Console.WriteLine("Style {0}: {1:F0}% of the screen sent per frame{2}.", style,
+                    100.0 * sent / frames / (size.Width * size.Height), dots ? ", including dots" : "");
+            }
+            Console.WriteLine("Passed: partial updates match full redraws.");
+        }
+
         [STAThread]
         public static void Main()
         {
@@ -209,6 +271,7 @@ namespace Verdant
             CheckArguments();
             CheckRender();
             CheckLarge();
+            CheckPartialUpdates();
         }
     }
 }
