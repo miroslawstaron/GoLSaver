@@ -1,8 +1,5 @@
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 
 namespace Verdant
 {
@@ -73,7 +70,10 @@ namespace Verdant
             // One modest pullback per crossing. Never queue another zoom.
             if (!crossed || target <= 1 || time < transition + Duration) return;
             from = target;
-            target = Math.Max(1, from / 1.18);
+            // Whole-pixel spacing keeps settled symbols sharp and lets the
+            // field drift as one piece. Dots can use any spacing.
+            double next = from / 1.18;
+            target = next > 7 ? Math.Round(next) : Math.Max(1, next);
             transition = time;
         }
     }
@@ -81,20 +81,29 @@ namespace Verdant
     internal sealed class Field : IDisposable
     {
         private const double Fade = 2.4;
+        private static readonly double[] Light = LightByAge();
         private Life life;
         private readonly Random random;
         private readonly Symbols symbols;
+        private readonly int[] palette;
         private byte[] glyph;
-        private Bitmap dots;
-        private int[] pixels;
         private readonly int style;
-        private readonly Color tint;
         private readonly Size size;
         private readonly Viewport view;
         private readonly double rate, intensity;
         private double start, end, lastStep;
         private int quietSteps;
 
+        // Every cell that is alive or fading out, where it was last drawn,
+        // and how brightly. The rest of the board costs nothing per frame.
+        private int count, drawnSize;
+        private int[] cells = new int[1024], xs = new int[1024], ys = new int[1024];
+        private byte[] shown = new byte[1024];
+        private bool moved = true;
+        private double drawnPitch;
+        private int originX, originY;
+
+        internal readonly Surface Surface;
         internal double CurrentPitch { get; private set; }
 
         public Field(Size size, Settings settings, int seed)
@@ -108,9 +117,9 @@ namespace Verdant
             rate = new double[] { 1.6, 3.0, 5.0 }[settings.Speed];
             intensity = new double[] { 0.4, 0.74, 1.0 }[settings.Brightness];
             view = new Viewport(pitch);
-            tint = settings.Tint;
-
-            symbols = new Symbols(pitch, style, tint);
+            symbols = new Symbols(style);
+            palette = Symbols.Palette(settings.Tint);
+            Surface = new Surface(size.Width, size.Height);
             Restart(0);
         }
 
@@ -123,15 +132,39 @@ namespace Verdant
             quietSteps = 0;
             start = lastStep = now;
             end = now + 65 + random.Next(26);
+            ListCells();
             UpdateSymbols();
+        }
+
+        private void ListCells()
+        {
+            Erase();
+            count = 0;
+            byte[] cur = life.Cells, prev = life.Previous;
+            for (int i = 0; i < cur.Length; i++)
+            {
+                if ((cur[i] | prev[i]) == 0) continue;
+                if (count == cells.Length)
+                {
+                    Array.Resize(ref cells, count * 2);
+                    Array.Resize(ref xs, count * 2);
+                    Array.Resize(ref ys, count * 2);
+                    Array.Resize(ref shown, count * 2);
+                }
+                cells[count++] = i;
+            }
+            moved = true;
         }
 
         private void UpdateSymbols()
         {
             if (glyph == null || glyph.Length != life.Cells.Length) glyph = new byte[life.Cells.Length];
             // Keep the last shape through the death fade.
-            for (int i = 0; i < glyph.Length; i++)
+            for (int n = 0; n < count; n++)
+            {
+                int i = cells[n];
                 if (life.Cells[i] > 0) glyph[i] = (byte)Symbols.Select(style, life.Neighbors(i));
+            }
         }
 
         private static double Smooth(double t)
@@ -140,52 +173,38 @@ namespace Verdant
             return t * t * (3 - 2 * t);
         }
 
-        private static double Light(int age)
+        private static double[] LightByAge()
         {
-            if (age == 0) return 0;
-            return 0.34 + 0.66 / (1 + (age - 1) * 0.22);
+            double[] light = new double[256];
+            for (int age = 1; age < 256; age++) light[age] = 0.34 + 0.66 / (1 + (age - 1) * 0.22);
+            return light;
         }
 
         // A cell's center is at (x + 0.5, y + 0.5) in world coordinates.
         // Count and draw through the same drifting, wrapped camera.
-        private int Visit(Graphics target, double time, double pitch, double brightness, double t)
+        private double Left(double time, double pitch)
         {
-            double left = (life.Width - size.Width / pitch) / 2 + time * 0.09;
-            double top = (life.Height - size.Height / pitch) / 2 + time * 0.06;
-            double right = left + size.Width / pitch, bottom = top + size.Height / pitch;
-            if (target == null && pitch == 1 && life.Width == size.Width && life.Height == size.Height)
-                return life.Population;
-            int visible = 0;
-            for (int y = (int)Math.Floor(top); y < bottom; y++)
-            {
-                int row = (y % life.Height) * life.Width;
-                for (int x = (int)Math.Floor(left); x < right; x++)
-                {
-                    int i = row + x % life.Width;
-                    int age = life.Cells[i];
-                    if (target == null)
-                    {
-                        if (age > 0 && x + 0.5 >= left && x + 0.5 < right &&
-                            y + 0.5 >= top && y + 0.5 < bottom) visible++;
-                        continue;
-                    }
-                    if (age == 0 && life.Previous[i] == 0) continue;
-                    double light = Light(life.Previous[i]) * (1 - t) + Light(age) * t;
-                    int level = (int)Math.Round(brightness * light * Symbols.Levels);
-                    if (level == 0) continue;
+            return (life.Width - size.Width / pitch) / 2 + time * 0.09;
+        }
 
-                    float px = (float)((x - left) * pitch), py = (float)((y - top) * pitch);
-                    if (pitch == view.InitialPitch)
-                    {
-                        target.DrawImageUnscaled(symbols[glyph[i], level], (int)Math.Round(px), (int)Math.Round(py));
-                    }
-                    else
-                    {
-                        target.DrawImage(symbols[glyph[i], level], px, py, (float)pitch, (float)pitch);
-                    }
-                }
+        private double Top(double time, double pitch)
+        {
+            return (life.Height - size.Height / pitch) / 2 + time * 0.06;
+        }
+
+        private bool AnyVisible(double time, double pitch)
+        {
+            double left = Left(time, pitch), top = Top(time, pitch);
+            double right = left + size.Width / pitch, bottom = top + size.Height / pitch;
+            for (int n = 0; n < count; n++)
+            {
+                if (life.Cells[cells[n]] == 0) continue;
+                double x = cells[n] % life.Width + 0.5, y = cells[n] / life.Width + 0.5;
+                if (x < left) x += life.Width;
+                if (y < top) y += life.Height;
+                if (x < right && y < bottom) return true;
             }
-            return visible;
+            return false;
         }
 
         private void Grow(double pitch)
@@ -198,89 +217,93 @@ namespace Verdant
             if (w != life.Width || h != life.Height) life = life.Expand(w, h);
         }
 
-        // At long range use one raster upload instead of a drawing call
-        // per live cell. One screen pixel is the final grid spacing.
-        private void DrawDots(Graphics target, double elapsed, double pitch, double brightness, double t)
+        private void Erase()
         {
-            int w = size.Width, h = size.Height;
-            if (dots == null)
+            for (int n = 0; n < count; n++)
             {
-                dots = new Bitmap(w, h, PixelFormat.Format32bppRgb);
-                pixels = new int[w * h];
+                if (shown[n] == 0) continue;
+                Surface.Fill(xs[n], ys[n], drawnSize, drawnSize, 0);
+                shown[n] = 0;
             }
-            else Array.Clear(pixels, 0, pixels.Length);
-            double left = (life.Width - w / pitch) / 2 + elapsed * 0.09;
-            double top = (life.Height - h / pitch) / 2 + elapsed * 0.06;
-            int diameter = Math.Max(1, (int)Math.Round(pitch * 0.53));
-            byte[] cur = life.Cells, prev = life.Previous;
-            for (int y = (int)top; y < top + h / pitch; y++)
-            {
-                int row = y % life.Height * life.Width;
-                int py = (int)Math.Floor((y - top + 0.5) * pitch) - diameter / 2;
-                int column = (int)left % life.Width;
-                for (int x = (int)left; x < left + w / pitch; x++)
-                {
-                    int i = row + column;
-                    if (++column == life.Width) column = 0;
-                    if (cur[i] == 0 && prev[i] == 0) continue;
-                    double l = brightness * (Light(prev[i]) * (1 - t) + Light(cur[i]) * t);
-                    int rgb = ((int)(tint.R * l) << 16) | ((int)(tint.G * l) << 8) | (int)(tint.B * l);
-                    int px = (int)Math.Floor((x - left + 0.5) * pitch) - diameter / 2;
-                    if (diameter == 1)
-                    {
-                        if ((uint)px < (uint)w && (uint)py < (uint)h) pixels[py * w + px] = rgb;
-                        continue;
-                    }
-                    for (int j = Math.Max(0, py); j < Math.Min(h, py + diameter); j++)
-                    for (int k = Math.Max(0, px); k < Math.Min(w, px + diameter); k++)
-                        pixels[j * w + k] = rgb;
-                }
-            }
-            BitmapData data = dots.LockBits(new Rectangle(Point.Empty, size),
-                ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-            try { Marshal.Copy(pixels, 0, data.Scan0, pixels.Length); }
-            finally { dots.UnlockBits(data); }
-            target.DrawImageUnscaled(dots, 0, 0);
         }
 
-        public void Draw(Graphics target, double now)
+        // Finds each listed cell on screen. Rounding the camera separately
+        // makes every cell shift on the same frame.
+        private void Place(double time, double pitch)
+        {
+            double left = Left(time, pitch), top = Top(time, pitch);
+            int x0 = (int)Math.Round(left * pitch), y0 = (int)Math.Round(top * pitch);
+            if (!moved && pitch == drawnPitch && x0 == originX && y0 == originY) return;
+            Erase();
+            moved = false;
+            drawnPitch = pitch;
+            originX = x0;
+            originY = y0;
+            bool dots = pitch <= 7;
+            drawnSize = dots ? Math.Max(1, (int)Math.Round(pitch * 0.53)) : (int)Math.Round(pitch);
+            int firstX = (int)Math.Floor(left), firstY = (int)Math.Floor(top);
+            for (int n = 0; n < count; n++)
+            {
+                int x = cells[n] % life.Width, y = cells[n] / life.Width;
+                if (x < firstX) x += life.Width;
+                if (y < firstY) y += life.Height;
+                xs[n] = (dots ? (int)Math.Floor((x + 0.5) * pitch) - drawnSize / 2 : (int)Math.Round(x * pitch)) - x0;
+                ys[n] = (dots ? (int)Math.Floor((y + 0.5) * pitch) - drawnSize / 2 : (int)Math.Round(y * pitch)) - y0;
+            }
+        }
+
+        // Brings Surface up to date, touching only cells whose position,
+        // shape or brightness changed since the last frame.
+        public void Render(double now)
         {
             if (now >= end) Restart(now);
             while ((now - lastStep) * rate >= 1)
             {
                 lastStep += 1 / rate;
                 double elapsed = lastStep - start;
+                Erase();
                 Grow(view.Pitch(elapsed + 1 / rate));
                 life.Step();
-                if (view.Pitch(elapsed) > 7) UpdateSymbols();
+                ListCells();
                 double pitch = view.Pitch(elapsed);
-                double width = size.Width / pitch, height = size.Height / pitch;
-                CellBounds bounds = new CellBounds((life.Width - width) / 2 + elapsed * 0.09,
-                    (life.Height - height) / 2 + elapsed * 0.06, width, height);
+                if (pitch > 7) UpdateSymbols();
+                CellBounds bounds = new CellBounds(Left(elapsed, pitch), Top(elapsed, pitch),
+                    size.Width / pitch, size.Height / pitch);
                 view.Observe(elapsed, pitch > 1 && bounds.Crossed(life));
-                quietSteps = life.Births == 0 || Visit(null, elapsed, pitch, 0, 0) == 0
-                    ? quietSteps + 1 : 0;
+                quietSteps = life.Births == 0 || !AnyVisible(elapsed, pitch) ? quietSteps + 1 : 0;
                 if (quietSteps > rate * 4) end = Math.Min(end, now + Fade);
             }
 
             double brightness = intensity * Smooth((now - start) / Fade) * Smooth((end - now) / Fade);
             double t = Smooth((now - lastStep) * rate);
             CurrentPitch = view.Pitch(now - start);
-            if (CurrentPitch <= 7)
+            Place(now - start, CurrentPitch);
+            byte[][] masks = CurrentPitch > 7 ? symbols[drawnSize] : null;
+            byte[] cur = life.Cells, prev = life.Previous;
+            for (int n = 0; n < count; n++)
             {
-                DrawDots(target, now - start, CurrentPitch, brightness, t);
-                return;
+                if (xs[n] >= size.Width || ys[n] >= size.Height || xs[n] + drawnSize <= 0 || ys[n] + drawnSize <= 0)
+                    continue;
+                int i = cells[n];
+                byte level = (byte)Math.Round(brightness * Symbols.Levels *
+                    (Light[prev[i]] * (1 - t) + Light[cur[i]] * t));
+                if (level == shown[n]) continue;
+                shown[n] = level;
+                if (masks != null) Surface.Stamp(masks[glyph[i]], drawnSize, xs[n], ys[n], palette, level << 8);
+                else Surface.Fill(xs[n], ys[n], drawnSize, drawnSize, palette[(level << 8) | 255]);
             }
+        }
+
+        public void Draw(Graphics target, double now)
+        {
+            Render(now);
             target.Clear(Color.Black);
-            target.InterpolationMode = InterpolationMode.Bilinear;
-            target.PixelOffsetMode = PixelOffsetMode.Half;
-            Visit(target, now - start, CurrentPitch, brightness, t);
+            target.DrawImage(Surface.Image, new Rectangle(Point.Empty, size));
         }
 
         public void Dispose()
         {
-            symbols.Dispose();
-            if (dots != null) dots.Dispose();
+            Surface.Dispose();
         }
     }
 }

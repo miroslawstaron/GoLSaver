@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -6,47 +7,53 @@ using System.Runtime.InteropServices;
 
 namespace Verdant
 {
-    // Each tile includes its own black background. Drawing the same tile at
-    // different intensities never adds light to adjacent cells.
-    internal sealed class Symbols : IDisposable
+    // Brightness masks for each symbol, drawn once per whole-pixel size.
+    // Each mask covers its full cell, so redrawing never adds light.
+    internal sealed class Symbols
     {
         public const int Levels = 32;
-        public readonly int Count;
-        private readonly Bitmap[,] tiles;
+        private readonly int style;
+        private readonly Dictionary<int, byte[][]> sizes = new Dictionary<int, byte[][]>();
 
-        public Symbols(int pitch, int style, Color tint)
+        public Symbols(int style)
         {
-            Count = style == 0 ? 9 : style == 1 ? 2 : 1;
-            tiles = new Bitmap[Count, Levels + 1];
-            for (int i = 0; i < Count; i++)
-            using (Bitmap original = DrawSymbol(pitch, style, i, tint))
+            this.style = style;
+        }
+
+        public byte[][] this[int pitch]
+        {
+            get
             {
-                int[] rgb = new int[pitch * pitch];
-                Rectangle rect = new Rectangle(0, 0, pitch, pitch);
-                BitmapData data = original.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-                Marshal.Copy(data.Scan0, rgb, 0, rgb.Length);
-                original.UnlockBits(data);
-                int[] scaled = new int[rgb.Length];
-                for (int level = 0; level <= Levels; level++)
+                byte[][] masks;
+                if (sizes.TryGetValue(pitch, out masks)) return masks;
+                masks = new byte[style == 0 ? 9 : style == 1 ? 2 : 1][];
+                for (int i = 0; i < masks.Length; i++)
+                using (Bitmap tile = DrawSymbol(pitch, style, i, Color.White))
                 {
-                    for (int k = 0; k < rgb.Length; k++)
-                    {
-                        int color = rgb[k];
-                        int r = ((color >> 16) & 255) * level / Levels;
-                        int g = ((color >> 8) & 255) * level / Levels;
-                        int b = (color & 255) * level / Levels;
-                        scaled[k] = (r << 16) | (g << 8) | b;
-                    }
-                    Bitmap tile = new Bitmap(pitch, pitch, PixelFormat.Format32bppRgb);
-                    data = tile.LockBits(rect, ImageLockMode.WriteOnly, tile.PixelFormat);
-                    Marshal.Copy(scaled, 0, data.Scan0, scaled.Length);
+                    int[] rgb = new int[pitch * pitch];
+                    BitmapData data = tile.LockBits(new Rectangle(0, 0, pitch, pitch),
+                        ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                    Marshal.Copy(data.Scan0, rgb, 0, rgb.Length);
                     tile.UnlockBits(data);
-                    tiles[i, level] = tile;
+                    masks[i] = new byte[rgb.Length];
+                    for (int k = 0; k < rgb.Length; k++) masks[i][k] = (byte)rgb[k];
                 }
+                sizes[pitch] = masks;
+                return masks;
             }
         }
 
-        public Bitmap this[int symbol, int level] { get { return tiles[symbol, level]; } }
+        // 256 shades of the tint for every brightness level.
+        public static int[] Palette(Color tint)
+        {
+            int[] colors = new int[(Levels + 1) * 256];
+            for (int i = 0; i < colors.Length; i++)
+            {
+                int light = (i >> 8) * (i & 255), full = Levels * 255;
+                colors[i] = (tint.R * light / full << 16) | (tint.G * light / full << 8) | (tint.B * light / full);
+            }
+            return colors;
+        }
 
         private static Bitmap DrawSymbol(int pitch, int style, int symbol, Color tint)
         {
@@ -138,11 +145,6 @@ namespace Verdant
             Point[] result = new Point[xy.Length / 2];
             for (int i = 0; i < result.Length; i++) result[i] = new Point(xy[2*i], xy[2*i+1]);
             return result;
-        }
-
-        public void Dispose()
-        {
-            foreach (Bitmap tile in tiles) tile.Dispose();
         }
     }
 }
